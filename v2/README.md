@@ -104,3 +104,15 @@ python3 mockingjay.py research "a public research topic"
 The query must be confirmed; only the typed query is passed to SearXNG, which can forward it to upstream search engines. No memories or conversation excerpts are attached. This release returns search snippets and links, not full page ingestion or validated answers. Treat all results as untrusted. There is no autonomous browsing, code execution, shell access or action-taking.
 
 The tests now cover the local HTTP API, cross-origin/host/token protections, archive scope, semantic index isolation/removal and explicit cloud/search paths using mock services. No live Ollama model or live SearXNG service is required for automated tests. Actual inference and browser rendering should be smoke-tested on the deployment machine.
+
+### Personalization training preparation
+The separate training utility creates a **reviewed, supervised prompt/completion dataset** without reading the memory database or exporting raw conversations. It accepts a private JSONL candidate file containing `id`, `group`, `prompt`, `answer`, and `reviewed` (boolean). Use it to shape tone, safe decisions, support for your goals, and honest reasoning. Keep factual personal memories in RAG, where they can be corrected or removed.
+
+```sh
+python3 training.py inspect /private/style_candidates.jsonl --show
+# Approve only IDs whose contents you have read and endorse.
+python3 training.py approve /private/style_candidates.jsonl /private/style_reviewed.jsonl --ids example-01 example-02
+# After reviewing examples across at least five separate topic groups:
+python3 training.py export /private/style_reviewed.jsonl /private/assistant_dataset
+```
+Only reviewed examples enter train/eval JSONL. The deterministic topic-group split prevents the same group from appearing on both sides, and duplicate prompt/answer pairs are removed. This is dataset preparation, not fine-tuning: use a much larger, diverse, carefully reviewed dataset and a separate real-world evaluation suite, then compare against the untouched base model before adopting an adapter. QLoRA with Hugging Face PEFT is a potential next step once GPU compatibility and available VRAM are verified. Never upload private datasets or adapters to public repositories. No training dependencies are included in the foundation.
