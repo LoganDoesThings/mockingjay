@@ -1,0 +1,15 @@
+.env
+.env.*
+!.env.example
+private/
+data/
+*.sqlite
+*.sqlite-*
+*.db
+*.db-*
+*.jsonl
+*.zip
+*.gguf
+*.safetensors
+__pycache__/
+*.pyc
