@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="mockingjay-token" content="__SESSION_TOKEN__">
+<title>Mockingjay — Personal Assistant</title>
+<link href="/style.css" rel="stylesheet"><script src="/app.js" defer></script>
+</head>
+<body>
+<aside>
+  <a class="brand" href="/" aria-label="Mockingjay home"><span class="mark" aria-hidden="true">M</span><span>MOCKINGJAY<small>Personal intelligence</small></span></a>
+  <nav aria-label="Workspace">
+    <button class="nav active" data-page="chat">Conversation</button>
+    <button class="nav" data-page="memory">Memory library</button>
+    <button class="nav" data-page="research">Web research</button>
+    <button class="nav" data-page="system">System</button>
+  </nav>
+  <div class="local"><span class="dot"></span>Local workspace<p>Memory stays in your local database.</p></div>
+</aside>
+<main>
+  <header><span class="location" id="location">Conversation</span><span class="model" id="model">Local model</span></header>
+  <section id="chat" class="page active">
+    <div class="chat-header"><div><p class="eyebrow">YOUR PERSONAL ASSISTANT</p><h1>What are we working on?</h1><p class="muted">Talk through an idea, recall a memory, or work on a project.</p></div><button id="clear-chat" class="secondary">New conversation</button></div>
+    <div class="messages" id="messages" aria-live="polite"><div class="welcome"><p>Start a conversation with Mockingjay.</p><div class="suggestions"><button>What do you know about my physics interests?</button><button>Help me plan my next coding project.</button><button>What memories have I approved?</button></div></div></div>
+    <form id="chat-form" class="composer">
+      <div class="mode"><label><input type="radio" name="mode" value="local" checked> Local</label><label><input type="radio" name="mode" value="cloud"> Cloud (one prompt)</label></div>
+      <label for="prompt" class="sr-only">Message</label><textarea id="prompt" maxlength="6000" placeholder="Message Mockingjay…" rows="3" required></textarea>
+      <div class="composer-foot"><span id="route-note">Uses approved memories locally.</span><button class="primary" type="submit" id="send">Send</button></div>
+    </form>
+  </section>
+  <section id="memory" class="page">
+    <div class="section-head"><div><p class="eyebrow">KNOWLEDGE BASE</p><h1>Memory library</h1><p class="muted">Review sources before allowing them into personal conversations.</p></div><button id="remember-open" class="primary">Add memory</button></div>
+    <div class="stat-grid"><div class="stat"><span>Sources</span><strong id="source-count">—</strong></div><div class="stat"><span>Memory chunks</span><strong id="chunk-count">—</strong></div><div class="stat"><span>Approved</span><strong id="approved-count">—</strong></div><div class="stat"><span>Embedded</span><strong id="index-count">—</strong></div></div>
+    <form id="search-form" class="filters"><input id="search-query" placeholder="Search titles and categories…" aria-label="Search memories"><select id="search-mode" aria-label="Search scope"><option value="titles">Source catalog</option><option value="content">Search text</option></select><label class="check"><input type="checkbox" id="candidate-only"> Candidates</label><button class="secondary">Search</button></form>
+    <div id="memory-list" class="memory-list" aria-live="polite"></div>
+    <div class="pagination"><button class="secondary" id="previous">Previous</button><span id="page-label"></span><button class="secondary" id="next">Next</button></div>
+  </section>
+  <section id="research" class="page">
+    <div class="section-head"><div><p class="eyebrow">EXTERNAL KNOWLEDGE</p><h1>Web research</h1><p class="muted">Search public information without attaching personal memory. Search results are unverified snippets.</p></div></div>
+    <form id="research-form" class="filters"><input id="research-query" placeholder="Search the web…" aria-label="Public search terms" required maxlength="500"><button class="primary" id="research-send">Search</button></form><p class="muted" id="search-service">Checking search service…</p><div id="research-list" class="memory-list" aria-live="polite"></div>
+  </section>
+  <section id="system" class="page">
+    <div class="section-head"><div><p class="eyebrow">CONFIGURATION</p><h1>System</h1><p class="muted">A local-first model with optional, deliberately isolated cloud access.</p></div></div>
+    <div class="panel"><h2>Model routing</h2><div class="setting"><span>Local model</span><b id="system-model">—</b></div><div class="setting"><span>Cloud provider</span><b id="cloud-status">—</b></div><div class="setting"><span>Semantic retrieval</span><b id="semantic-status">—</b></div><div class="setting"><span>Web search</span><b id="system-search">—</b></div></div>
+    <div class="panel"><h2>Memory collections</h2><div id="categories"></div></div>
+    <div class="panel"><h2>Privacy controls</h2><ul><li>Memory is stored on this computer. Disk encryption is recommended.</li><li>Candidate sources are not retrieved by the model until approved.</li><li>Cloud mode receives only the prompt you confirm, not local conversation history or retrieved memories.</li><li>Conversation history on this page is held in memory until refreshed or cleared.</li></ul></div>
+  </section>
+  <p id="notice" role="status" aria-live="polite"></p>
+</main>
+<dialog id="source-dialog"><div class="dialog-head"><h2 id="source-title">Source</h2><button class="secondary close" data-close="source-dialog">Close</button></div><p id="source-info" class="muted"></p><div id="source-body"></div><div class="pagination"><button class="secondary" id="source-prev">Previous chunks</button><button class="secondary" id="source-next">Next chunks</button></div><div class="dialog-actions"><button class="secondary danger" id="forget-source">Remove source</button><button class="primary" id="approve-source">Approve source</button></div></dialog>
+<dialog id="remember-dialog"><div class="dialog-head"><h2>Add a memory</h2><button class="secondary close" data-close="remember-dialog">Close</button></div><form id="remember-form"><label for="memory-title">Title</label><input id="memory-title" required maxlength="400" placeholder="A preference, goal or fact"><label for="memory-text">Memory</label><textarea id="memory-text" required maxlength="15000" rows="7"></textarea><p class="muted">This is saved as an owner-confirmed local memory.</p><button class="primary" type="submit">Save memory</button></form></dialog>
+</body>
+</html>

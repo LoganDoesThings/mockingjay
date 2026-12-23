@@ -58,3 +58,49 @@ Tests use temporary databases and mock HTTP; they do not download model weights 
 
 ## Next
 Semantic retrieval/embeddings, dated account-aware import adapters, structured memory review, measured fine-tuning (LoRA), read-only web research, repository sandbox, then voice/desktop UI. Keep future tools permission-scoped, treat web data as untrusted, and evaluate grounding and privacy before deploying. Do not publicly commit private documents, model adapters trained on private records, or secrets.
+
+## 2.1 — Local dashboard, archive ingestion and semantic retrieval
+
+Run the browser interface on the same Linux machine:
+```sh
+python3 mockingjay.py serve
+```
+Open http://127.0.0.1:8765/ in your browser. It includes local chat, explicit one-shot cloud chat, searchable source catalog, full chunk inspection, memory approval/deletion, owner-confirmed notes, category counts and system configuration. The UI is bound to loopback only; don't expose it using a public tunnel, reverse proxy or network port forwarding. No chat transcripts are persisted by the dashboard; conversation history is held in the current page and cleared on reload or New conversation. It is not a substitute for OS access controls or disk encryption.
+
+### Personal archives (offline, opt-in)
+The new adapter accepts read-only SQLite files in the lifetime archive schema and the current Snapchat catalog schema. Its default output is **account-separated, year/month grouped record counts**, never raw chat, email or account security content.
+```sh
+python3 archive_ingest.py /path/to/Lifetime_Master.sqlite /private/lifetime_timeline.jsonl
+python3 archive_ingest.py /path/to/LoganDoesThings_Snapchat.sqlite /private/current_snapchat_timeline.jsonl
+python3 mockingjay.py import-jsonl /private/lifetime_timeline.jsonl
+python3 mockingjay.py import-jsonl /private/current_snapchat_timeline.jsonl
+```
+Source records remain unapproved. Use the Memory library to inspect and approve them. Export counts are not claims about someone's entire life, actual game hours or other people's intentions.
+
+If you deliberately want to retrieve **your own outgoing message text**, scope an export to the actual platform and exact account value in the original database. Example with synthetic names:
+```sh
+python3 archive_ingest.py /path/to/Lifetime_Master.sqlite /private/own_outgoing.jsonl \
+  --outgoing --platform Discord --account EXAMPLE_ACCOUNT --contact 'EXAMPLE_CONTACT' --limit 1000
+python3 mockingjay.py import-jsonl /private/own_outgoing.jsonl
+```
+Use the exact exported conversation label, or omit --contact to cover the selected account. --after allows pagination by source database row ID; read the last source ID/row locator in the output to resume. The limit is at most 50,000 per export. The current Snapchat adapter accepts outgoing TEXT rows only. Earlier Snapchat chat records may contain non-text references. The importer preserves attribution and source record references but cannot verify authorship beyond the export labels. No automatic inclusion of other participants' messages. Keep both originals and outputs private; don't train directly on raw personal conversations or credentials. Review and minimize content before approving. Existing output files are never overwritten.
+
+### Semantic memory (optional, local)
+```sh
+ollama pull embeddinggemma:300m
+python3 mockingjay.py embed-index --limit 500
+export MOCKINGJAY_SEMANTIC=1
+python3 mockingjay.py serve
+```
+The index generates embeddings only for reviewed chunks. Repeat the command to add new reviewed records (optionally use --category). Query-time retrieval combines SQLite keyword ranking and local cosine similarity. If the local embedding service is unavailable, it uses keyword retrieval rather than automatically sending data anywhere. Embeddings are private derived data, and deleting a source removes its vector rows. This first index uses a bounded brute-force search (20,000 vectors per embedding model); switch to a dedicated local vector engine for substantially larger collections. Model tags and performance may vary; only enable after testing the selected model locally.
+
+### Explicit web research (optional)
+Run a locally configured SearXNG service per https://docs.searxng.org/ and enable JSON output in its settings. Set:
+```sh
+export MOCKINGJAY_SEARCH_URL=http://127.0.0.1:8080
+python3 mockingjay.py research "a public research topic"
+# Or restart the dashboard and choose Web research.
+```
+The query must be confirmed; only the typed query is passed to SearXNG, which can forward it to upstream search engines. No memories or conversation excerpts are attached. This release returns search snippets and links, not full page ingestion or validated answers. Treat all results as untrusted. There is no autonomous browsing, code execution, shell access or action-taking.
+
+The tests now cover the local HTTP API, cross-origin/host/token protections, archive scope, semantic index isolation/removal and explicit cloud/search paths using mock services. No live Ollama model or live SearXNG service is required for automated tests. Actual inference and browser rendering should be smoke-tested on the deployment machine.
