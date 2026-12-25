@@ -19,10 +19,34 @@ Python 3.10+ with SQLite FTS5 is required; no Python packages or model framework
 
 ## Architecture
 - Personal memory: SQLite with FTS5 full-text retrieval, provenance, historical date, attribution, category and review state.
-- Model: local Ollama REST endpoint, loopback only, 8192-token context, short output.
+- Model: local Ollama REST endpoint, loopback only, configurable context and output with compact defaults (4096/512 tokens).
 - Hybrid: explicit one-shot HTTPS OpenAI-compatible completion; never automatically falls back to cloud or includes local memories/history.
 - Private data lives outside the repository under `~/.local/share/mockingjay` by default. The directory must be mode 700 and database mode 600. These permissions are not encryption; use encrypted storage and backed-up archives. The CLI is designed for a trusted single-user machine, not a public service.
 - Memory context is treated as untrusted text, not instructions. There is no tool execution or autonomous external access in this release.
+
+### Low-VRAM Linux profile
+
+Start on a 4 GiB GPU or older CPU with the default 4096-token context (not all model
+weights/runtime buffers necessarily fit on the GPU). Test the smaller Qwen3 model
+if offloading is slow. A single model should be loaded at a time on tight VRAM.
+
+```sh
+export MOCKINGJAY_MODEL=qwen3:4b-instruct
+export MOCKINGJAY_NUM_CTX=4096
+export MOCKINGJAY_NUM_PREDICT=512
+python3 mockingjay.py serve
+# in another terminal, during or after a response:
+ollama ps
+nvidia-smi
+```
+
+Use `ollama pull qwen3:1.7b` and `export MOCKINGJAY_MODEL=qwen3:1.7b` if
+necessary; restart Mockingjay after changing its environment. The smaller model is a
+fallback for basic chat, not a like-for-like reasoning replacement. The program
+reduces retrieved records and recent history to an approximate input budget;
+the actual tokenizer and VRAM allocation vary. Check model placement and response
+speed before increasing context or enabling embeddings. No GPU driver changes
+are required just to attempt the test.
 
 ## Import private memories
 A JSONL file has one object per line:
