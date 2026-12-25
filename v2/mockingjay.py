@@ -218,6 +218,9 @@ def main(argv=None):
     emb=sub.add_parser("embed-index");emb.add_argument("--limit",type=int,default=200);emb.add_argument("--category")
     web=sub.add_parser("serve");web.add_argument("--port",type=int,default=8765)
     imp=sub.add_parser("import-jsonl");imp.add_argument("path",type=Path);imp.add_argument("--approve",action="store_true",help="Explicitly approve every imported document for local retrieval.")
+    pack=sub.add_parser("import-pack",help="Read a private memory ZIP directly from a local or mounted Drive folder.")
+    pack.add_argument("path",type=Path);pack.add_argument("--sha256",help="Optional expected ZIP SHA-256.")
+    pack.add_argument("--preview-core",action="store_true",help="Show the core profile without importing or approving anything.")
     s=sub.add_parser("search");s.add_argument("query");s.add_argument("--candidates",action="store_true");s.add_argument("--limit",type=int,default=6)
     r=sub.add_parser("remember");r.add_argument("title");r.add_argument("text");r.add_argument("--category",default="owner-confirmed")
     a=sub.add_parser("approve");a.add_argument("source_id")
@@ -242,6 +245,19 @@ def main(argv=None):
                 print("Only this prompt will be sent to your configured external provider. No memories or chat history will be attached.")
                 if input("Send? [y/N] ").strip().lower()!="y": return 0
             print(cloud_answer(prompt, confirmed=True));return 0
+        if args.cmd=="import-pack":
+            from memory_pack import load_pack,import_pack,FILES
+            records,digest=load_pack(args.path,args.sha256)
+            print("Memory ZIP SHA-256: "+digest)
+            if args.preview_core:
+                for row in records[FILES[0]]:
+                    print(row["title"]+" | "+row["source_id"]+"\n"+row["text"]+"\n")
+                print("Preview only; no database changes.");return 0
+            with connect(data_dir()/"memory.sqlite") as db:
+                docs,inserted=import_pack(db,records,add_record)
+            print(f"{docs} documents processed; {inserted} new candidate chunks. Existing approval states unchanged.")
+            print("Review and approve chosen sources in the Memory library; nothing was extracted or auto-approved.")
+            return 0
         with connect(data_dir()/"memory.sqlite") as db:
             if args.cmd=="init": print("Private memory database initialized.")
             elif args.cmd=="embed-index":
