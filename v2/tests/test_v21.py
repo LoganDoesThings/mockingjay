@@ -103,6 +103,39 @@ class WebTests(unittest.TestCase):
             html=r.read().decode()
             self.assertIn('content="secret"',html);self.assertEqual(r.headers["Cache-Control"],"no-store")
             self.assertIn("frame-ancestors 'none'",r.headers["Content-Security-Policy"])
+    def test_tailnet_owner_only(self):
+        host="mockingjay.example-tail.ts.net"
+        login="example-owner@example.invalid"
+        self.server.RequestHandlerClass=webapp.make_handler(self.path,"secret",self.port,tailnet=(host,login))
+        allowed={"Host":host,"X-Forwarded-Host":host,"X-Forwarded-Proto":"https","Tailscale-User-Login":login}
+        def request(headers,post=False):
+            req=urllib.request.Request(self.base+("/api/status" if post else "/"),data=b"{}" if post else None,headers=headers)
+            with urllib.request.urlopen(req,timeout=3) as r:return r.read()
+        self.assertIn(b'content="secret"',request(allowed))
+        post_headers=dict(allowed,**{"Origin":"https://"+host,"Content-Type":"application/json","X-Mockingjay-Token":"secret"})
+        self.assertEqual(json.loads(request(post_headers,True))["sources"],1)
+        denied=[dict(allowed,**{"Tailscale-User-Login":"other@example.invalid"}),
+                {k:v for k,v in allowed.items() if k!="Tailscale-User-Login"},
+                dict(allowed,**{"X-Forwarded-Proto":"http"}),
+                dict(allowed,**{"Host":"evil.invalid"}),
+                dict(allowed,**{"Host":f"127.0.0.1:{self.port}","X-Forwarded-Host":f"127.0.0.1:{self.port}"})]
+        for headers in denied:
+            with self.assertRaises(urllib.error.HTTPError) as cm:request(headers)
+            self.assertEqual(cm.exception.code,403)
+        for headers in [dict(post_headers,Origin="https://evil.invalid"),
+                        {k:v for k,v in post_headers.items() if k!="Origin"},
+                        dict(post_headers,**{"X-Mockingjay-Token":"wrong"})]:
+            with self.assertRaises(urllib.error.HTTPError) as cm:request(headers,True)
+            self.assertEqual(cm.exception.code,403)
+        self.assertEqual(self.post("status")["sources"],1)
+    def test_tailnet_configuration(self):
+        with patch.dict(os.environ,{"MOCKINGJAY_TAILSCALE_HOST":"","MOCKINGJAY_TAILSCALE_LOGIN":""}):
+            self.assertIsNone(webapp.tailnet_settings())
+        with patch.dict(os.environ,{"MOCKINGJAY_TAILSCALE_HOST":"mockingjay.example-tail.ts.net.","MOCKINGJAY_TAILSCALE_LOGIN":"owner@example.invalid"}):
+            self.assertEqual(webapp.tailnet_settings(),("mockingjay.example-tail.ts.net","owner@example.invalid"))
+        for host,login in [("0.0.0.0","owner@example.invalid"),("mockingjay.example-tail.ts.net",""),("https://foo.ts.net","owner@example.invalid")]:
+            with patch.dict(os.environ,{"MOCKINGJAY_TAILSCALE_HOST":host,"MOCKINGJAY_TAILSCALE_LOGIN":login}):
+                with self.assertRaises(ValueError):webapp.tailnet_settings()
     def test_memory_review_routes(self):
         s=self.post("status");self.assertEqual(s["reviewed"],0)
         self.assertEqual(self.post("sources",{"query":"Test","candidates":True})["rows"][0]["source_id"],"x")
