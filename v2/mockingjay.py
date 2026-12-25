@@ -214,6 +214,13 @@ def main(argv=None):
     sub=parser.add_subparsers(dest="cmd",required=True)
     sub.add_parser("init")
     sub.add_parser("stats")
+    sub.add_parser("doctor",help="Check installed optional integrations without network calls.")
+    tr=sub.add_parser("transcribe",help="Transcribe up to 60 seconds of local audio using whisper.cpp.")
+    tr.add_argument("path",type=Path)
+    sp=sub.add_parser("speak",help="Render local speech with Piper; text is read from stdin.")
+    sp.add_argument("output",type=Path)
+    bridge=sub.add_parser("mcp-server",help="Run the read-only MCP bridge over local stdio.")
+    bridge.add_argument("--allow-memory",action="store_true",help="Explicitly expose reviewed text to a trusted MCP client.")
     research=sub.add_parser("research");research.add_argument("query",nargs="?");research.add_argument("--yes",action="store_true")
     emb=sub.add_parser("embed-index");emb.add_argument("--limit",type=int,default=200);emb.add_argument("--category")
     web=sub.add_parser("serve");web.add_argument("--port",type=int,default=8765)
@@ -230,6 +237,23 @@ def main(argv=None):
     args=parser.parse_args(argv)
     os.umask(0o077)
     try:
+        if args.cmd=="doctor":
+            from integrations import doctor
+            for name,ready in doctor().items():
+                print(f"{name}: {'detected/configured' if ready else 'not detected/configured'}")
+            print("Presence check only; not a live service or hardware test.")
+            return 0
+        if args.cmd=="transcribe":
+            from voice import transcribe
+            print(transcribe(args.path));return 0
+        if args.cmd=="speak":
+            from voice import speak,MAX_TEXT
+            text=sys.stdin.read(MAX_TEXT+1)
+            speak(text,args.output)
+            print("Saved private WAV.");return 0
+        if args.cmd=="mcp-server":
+            from mcp_server import serve
+            serve(args.allow_memory);return 0
         if args.cmd=="serve":
             from webapp import serve
             serve(args.port);return 0
