@@ -122,6 +122,10 @@ class WebTests(unittest.TestCase):
         for headers in denied:
             with self.assertRaises(urllib.error.HTTPError) as cm:request(headers)
             self.assertEqual(cm.exception.code,403)
+        with patch.dict(os.environ,{"MOCKINGJAY_TAILSCALE_DEBUG":"1"}), patch("builtins.print") as diagnostic:
+            with self.assertRaises(urllib.error.HTTPError):
+                request(dict(allowed,**{"Tailscale-User-Login":"other@example.invalid"}))
+            diagnostic.assert_called_once_with("Mockingjay access check: Tailscale login does not match configured login",flush=True)
         for headers in [dict(post_headers,Origin="https://evil.invalid"),
                         {k:v for k,v in post_headers.items() if k!="Origin"},
                         dict(post_headers,**{"X-Mockingjay-Token":"wrong"})]:
