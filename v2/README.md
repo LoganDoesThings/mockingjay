@@ -89,7 +89,57 @@ Run the browser interface on the same Linux machine:
 ```sh
 python3 mockingjay.py serve
 ```
-Open http://127.0.0.1:8765/ in your browser. It includes local chat, explicit one-shot cloud chat, searchable source catalog, full chunk inspection, memory approval/deletion, owner-confirmed notes, category counts and system configuration. The UI is bound to loopback only; don't expose it using a public tunnel, reverse proxy or network port forwarding. No chat transcripts are persisted by the dashboard; conversation history is held in the current page and cleared on reload or New conversation. It is not a substitute for OS access controls or disk encryption.
+Open http://127.0.0.1:8765/ in your browser. It includes local chat, explicit one-shot cloud chat, searchable source catalog, full chunk inspection, memory approval/deletion, owner-confirmed notes, category counts and system configuration. The UI is bound to loopback only. Optional authenticated private Tailscale Serve is supported as described below; do not use public tunnels, Funnel, direct network binds or router port forwarding. No chat transcripts are persisted by the dashboard; conversation history is held in the current page and cleared on reload or New conversation. It is not a substitute for OS access controls or disk encryption.
+
+### Phone access via private Tailscale Serve (optional)
+
+Install Tailscale on the Linux host and the phone, connect both to the same tailnet,
+and enable HTTPS certificates in your tailnet if needed. This is NOT Tailscale
+Funnel. Update this branch before running the following. The HTTP backend remains
+bound to 127.0.0.1. Only the listed Tailscale login can access the proxied UI.
+The host trusts local processes and Tailscale Serve's identity headers; do not
+expose port 8765 or restart the backend on a network interface.
+
+```sh
+# Check existing Serve/Funnel mappings before adding one.
+tailscale serve status
+tailscale funnel status
+# Set the exact device hostname (no https:// or port).
+export MOCKINGJAY_TAILSCALE_HOST="$(tailscale status --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["Self"]["DNSName"].rstrip("."))')"
+# Replace the example with your phone's actual Tailscale account login.
+export MOCKINGJAY_TAILSCALE_LOGIN="owner@example.invalid"
+# From the v2 directory:
+python3 mockingjay.py serve
+```
+
+In a second Linux terminal, if HTTPS port 443 is not already serving something
+else and no public Funnel mapping is active:
+
+```sh
+sudo tailscale serve --bg --https=443 http://127.0.0.1:8765
+tailscale serve status
+```
+
+Open the printed HTTPS URL in your phone browser while Tailscale is connected.
+An exact allowed login and Serve-provided HTTPS/host identity headers are required
+for every remote request. Requests through Funnel, other logins, wrong domains,
+or a missing identity are refused. A direct loopback browser still works.
+The identity is user-specific, not device-specific; any allowed device signed
+in as that login and permitted by the tailnet access rules can connect. Use
+tailnet policy to narrow access further. Certificate issuance can disclose the
+device's DNS name in public certificate transparency logs; the application itself
+is private. Don't configure this on a shared/untrusted Linux login.
+
+To stop only the HTTPS port 443 Serve mapping:
+
+```sh
+sudo tailscale serve --https=443 off
+```
+
+Stop Mockingjay with Ctrl+C if running in the terminal. The proxy may persist across
+restarts with --bg, but the assistant requires its process and Ollama to be running.
+Test from your actual phone; mock integration tests cover the header checks, not a
+live tailnet. See https://tailscale.com/docs/features/tailscale-serve for current setup.
 
 ### Personal archives (offline, opt-in)
 The new adapter accepts read-only SQLite files in the lifetime archive schema and the current Snapchat catalog schema. Its default output is **account-separated, year/month grouped record counts**, never raw chat, email or account security content.
