@@ -112,9 +112,17 @@ def make_handler(db_path,token,port,local_fn=local_answer,cloud_fn=cloud_answer,
             return True
         def do_GET(self):
             if not self.valid_host():return
-            files={"/":"index.html","/app.js":"app.js","/style.css":"style.css"}
-            if self.path not in files:self.respond({"error":"Not found."},404);return
-            name=files[self.path];raw=(WEB/name).read_bytes()
+            # Browser cache-busters and home-screen shortcuts can add query
+            # parameters. Serve only the fixed allowlist, never arbitrary files.
+            path=self.path.partition("?")[0]
+            files={"/":"index.html","/index.html":"index.html","/app.js":"app.js","/style.css":"style.css"}
+            if path=="/favicon.ico":
+                self.send_response_headers("image/x-icon",0,204);return
+            if path not in files:
+                if os.environ.get("MOCKINGJAY_TAILSCALE_DEBUG")=="1":
+                    print("Mockingjay routing check: unrecognized GET route (open the root URL).",flush=True)
+                self.respond({"error":"Not found. Open the Mockingjay root URL ending in /."},404);return
+            name=files[path];raw=(WEB/name).read_bytes()
             if name=="index.html":raw=raw.replace(b"__SESSION_TOKEN__",token.encode("ascii"))
             ct={"index.html":"text/html; charset=utf-8","app.js":"application/javascript; charset=utf-8","style.css":"text/css; charset=utf-8"}[name]
             self.send_response_headers(ct,len(raw),200);self.wfile.write(raw)
