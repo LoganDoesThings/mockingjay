@@ -65,6 +65,27 @@ python3 mockingjay.py chat "What did I study in physics?"
 python3 mockingjay.py forget 'example-1' --yes
 ```
 
+### Import the consolidated memory ZIP directly from mounted Google Drive
+
+If Google Drive is already mounted on your Linux computer (GNOME Files, rclone
+mount, or another trusted filesystem), pass the exact full path to the ZIP:
+
+```sh
+python3 mockingjay.py import-pack "/path/to/mounted/Drive/Mockingjay_Personal_Memory_Pack.zip"
+# Optionally preview the small profile without a database write:
+python3 mockingjay.py import-pack "/path/to/mounted/Drive/Mockingjay_Personal_Memory_Pack.zip" --preview-core
+```
+
+No manual downloading or unzipping, OAuth tokens, extra Drive API credentials, or
+new dependencies are necessary. The mount handles its own authenticated read.
+The importer reads a bounded ZIP in memory and validates the three expected JSONL
+members, source IDs, size limits and optional `--sha256` checksum before opening
+the database. It never extracts files or automatically approves memory. Re-import
+of an identical pack does not duplicate chunks; updated source contents are not
+automatically treated as replacements. Approve individually in the Memory
+library; the raw ZIP stays in Drive. Only use the mounted private copy you
+trust. Never put the private Drive path, archive, or credentials into Git.
+
 Use `--approve` on import only for files you have actually reviewed. Re-importing an updated document does not automatically remove older chunks: forget its source ID first when replacing a source. Forget removes searchable rows; neither SQLite deletion nor this command guarantees forensic erasure, and external backups remain. Do not import passwords, tokens, private images, raw payment data or conversations without appropriate minimization and review.
 
 ## Hybrid mode (optional)
