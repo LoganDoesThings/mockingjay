@@ -211,3 +211,110 @@ python3 training.py approve /private/style_candidates.jsonl /private/style_revie
 python3 training.py export /private/style_reviewed.jsonl /private/assistant_dataset
 ```
 Only reviewed examples enter train/eval JSONL. The deterministic topic-group split prevents the same group from appearing on both sides, and duplicate prompt/answer pairs are removed. This is dataset preparation, not fine-tuning: use a much larger, diverse, carefully reviewed dataset and a separate real-world evaluation suite, then compare against the untouched base model before adopting an adapter. QLoRA with Hugging Face PEFT is a potential next step once GPU compatibility and available VRAM are verified. Never upload private datasets or adapters to public repositories. No training dependencies are included in the foundation.
+
+## Optional integration layer
+
+Mockingjay is the orchestrator, not a replacement for every underlying engine.
+Install optional tools individually after the baseline is stable. All features
+continue to work without these optional dependencies. Run:
+
+```sh
+python3 mockingjay.py doctor
+```
+
+This checks installed commands, packages and configuration flags only. It
+does not contact services, download models, reveal paths/keys, or benchmark
+hardware. Ollama already uses llama.cpp in its usual local GGUF runner; no
+second model server is required. Keep one large GPU workload active at a time.
+
+### Local speech (terminal first)
+
+- [whisper.cpp](https://github.com/ggml-org/whisper.cpp): build for your CPU,
+  using official instructions; on older AVX-only CPUs do not use AVX2 builds.
+  Start with a small English model (tiny.en or base.en) and CPU inference.
+- FFmpeg: use your distribution's trusted package. Whisper handles up to the
+  first 60 seconds of WAV, Ogg, WebM, M4A/MP4 or MP3 input (8 MiB maximum).
+- [Piper](https://github.com/OHF-Voice/piper1-gpl): use a separate Python
+  environment, Piper 1.9+ (<2), and a locally downloaded licensed voice
+  (.onnx and its matching .onnx.json). The new module name is piper_tts.
+  Check that ONNX Runtime supports your machine. No voice model is bundled.
+
+```sh
+python3 -m venv ~/.local/share/mockingjay-tools
+source ~/.local/share/mockingjay-tools/bin/activate
+python -m pip install 'piper-tts>=1.9,<2'
+export MOCKINGJAY_WHISPER_BIN=/absolute/path/to/whisper-cli
+export MOCKINGJAY_WHISPER_MODEL=/absolute/path/to/ggml-tiny.en.bin
+export MOCKINGJAY_PIPER_MODEL=/absolute/path/to/voice.onnx
+python mockingjay.py transcribe /private/recording.wav
+printf '%s' 'Hello. Mockingjay is online.' | python mockingjay.py speak /private/greeting.wav
+```
+
+These commands use temporary local files and bounded subprocesses. Transcripts
+are printed, not inserted into memory, and speech output is a new private WAV.
+No shell or cloud audio endpoint is used. Audio capture, streaming, wake words
+and speech playback in the Tailscale dashboard are not enabled in this release.
+Actual inference requires installed local executables/models and a device test.
+
+### MCP tool bridge (optional)
+
+The [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk) v1
+connects local clients over stdio. In the optional tools environment:
+
+```sh
+python -m pip install 'mcp>=1,<2'
+python mockingjay.py mcp-server
+```
+
+Configure a trusted local MCP client to launch the absolute tools-venv Python
+path with args [absolute path to mockingjay.py, "mcp-server"]. The default
+tool only gives aggregate memory counts. Adding "--allow-memory" deliberately
+enables a read-only search over **reviewed** chunks (maximum five).
+Use this only with a local client you trust: a client or its remote model may
+transmit tool results. There's no network listener, access to candidate
+memories, write tool, browser endpoint or shell-execution tool. It does not
+make Mockingjay an MCP client yet.
+
+### Native vector search (optional)
+
+```sh
+python -m pip install sqlite-vec
+export MOCKINGJAY_SEMANTIC=1
+export MOCKINGJAY_VECTOR_BACKEND=sqlite-vec
+# After installing/testing the embedding model and reviewing sources:
+python mockingjay.py embed-index --limit 100
+python mockingjay.py chat
+```
+
+[sqlite-vec](https://alexgarcia.xyz/sqlite-vec/python.html) performs direct
+cosine scoring over existing embedding BLOBs. This first integration is a
+bounded exact scan, not an ANN index. No database migration is required;
+if extension loading or scoring fails, the Python cosine implementation
+remains available. To return to keyword-only search, unset
+MOCKINGJAY_SEMANTIC. Only install trusted extension packages.
+
+### Coding and future training
+
+[Aider](https://aider.chat/docs/llms/ollama.html) is an optional companion
+for interactive source edits in a separate, code-only Git working copy.
+Install it using its official instructions, then use the local Ollama model
+with explicit review of every proposed edit:
+
+```sh
+export OLLAMA_API_BASE=http://127.0.0.1:11434
+# In a trusted code-only Git repository (never your personal archive directory):
+aider --model ollama_chat/qwen3:4b-instruct --no-auto-commits --no-dirty-commits --no-analytics --no-auto-lint --no-auto-test
+```
+
+Check Aider's provider, weak/editor model, config, telemetry and network
+settings before starting a session. Never include private archives, .env
+files, databases or keys in the working copy; a coding tool can read files
+and propose changes. This is an external terminal workflow, not an
+autonomous coding tool in the web app. Review diffs, run tests deliberately
+and commit only after review. A 4B model may struggle with larger edits.
+
+[Hugging Face PEFT](https://huggingface.co/docs/peft/) is reserved for later
+training of reviewed style examples. The existing dataset preparation tool
+is usable now. With 4 GiB VRAM and an older GPU, prioritize RAG and don't
+install a full training stack until compatibility and remote/private
+training options have been evaluated. Private archives remain outside Git.
