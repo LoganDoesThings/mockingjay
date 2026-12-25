@@ -103,6 +103,19 @@ class WebTests(unittest.TestCase):
             html=r.read().decode()
             self.assertIn('content="secret"',html);self.assertEqual(r.headers["Cache-Control"],"no-store")
             self.assertIn("frame-ancestors 'none'",r.headers["Content-Security-Policy"])
+    def test_browser_routes_and_query_strings(self):
+        for path in ("/","/?refresh=1","/index.html","/index.html?home=1"):
+            with urllib.request.urlopen(self.base+path) as response:
+                self.assertEqual(response.status,200)
+                self.assertIn(b'content="secret"',response.read())
+        with urllib.request.urlopen(self.base+"/app.js?v=1") as response:
+            self.assertEqual(response.status,200)
+        with urllib.request.urlopen(self.base+"/favicon.ico") as response:
+            self.assertEqual(response.status,204)
+        for path in ("/unknown","/memory.sqlite","/api/status","/../webapp.py"):
+            with self.assertRaises(urllib.error.HTTPError) as cm:
+                urllib.request.urlopen(self.base+path)
+            self.assertEqual(cm.exception.code,404)
     def test_tailnet_owner_only(self):
         host="mockingjay.example-tail.ts.net"
         login="example-owner@example.invalid"
