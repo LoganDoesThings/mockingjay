@@ -3,6 +3,7 @@ import json
 import math
 import os
 import struct
+import sqlite3
 
 DEFAULT_MODEL = "embeddinggemma:300m"
 MAX_INDEX = 20000
@@ -51,6 +52,28 @@ def index(db, limit=200, category=None, transport=None):
             done+=1
     return done
 
+def vec_scores(db, model, q, limit):
+    """Optional native cosine function over the existing reviewed-only BLOBs."""
+    try:
+        db.execute("SELECT vec_version()")
+    except sqlite3.OperationalError:
+        import sqlite_vec
+        db.enable_load_extension(True)
+        try:
+            sqlite_vec.load(db)
+        finally:
+            db.enable_load_extension(False)
+    packed=struct.pack("<"+"f"*len(q),*q)
+    return [(row["score"],row["id"]) for row in db.execute("""
+        SELECT id,score FROM (
+            SELECT v.id,1.0-vec_distance_cosine(v.embedding,?) AS score
+            FROM memory_vector v JOIN memory m ON v.id=m.id
+            WHERE v.model=? AND v.dim=? AND length(v.embedding)=? AND m.reviewed=1
+            LIMIT ?
+        ) WHERE score>=0.35 ORDER BY score DESC,id DESC LIMIT ?
+    """,(packed,model,len(q),len(packed),MAX_INDEX,limit))]
+
+
 def retrieve(db,prompt,limit=6,transport=None):
     setup(db)
     model=os.environ.get("MOCKINGJAY_EMBED_MODEL",DEFAULT_MODEL)
@@ -58,6 +81,14 @@ def retrieve(db,prompt,limit=6,transport=None):
                       WHERE v.model=? AND m.reviewed=1 LIMIT 1""",(model,)).fetchone()
     if not exists:return []
     q=embed([prompt[:6000]],transport)[0]
+    if os.environ.get("MOCKINGJAY_VECTOR_BACKEND")=="sqlite-vec":
+        try:
+            scores=vec_scores(db,model,q,limit)
+            return [dict(db.execute("SELECT * FROM memory WHERE id=? AND reviewed=1",(mid,)).fetchone())
+                    for _,mid in scores]
+        except (ImportError,sqlite3.Error,RuntimeError,ValueError,OSError,AttributeError):
+            # Native extension is optional; keep the same local Python fallback.
+            pass
     scores=[]
     for row in db.execute("""SELECT v.id,v.embedding FROM memory_vector v JOIN memory m ON v.id=m.id
         WHERE v.model=? AND v.dim=? AND m.reviewed=1 LIMIT ?""",(model,len(q),MAX_INDEX)):
