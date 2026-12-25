@@ -67,24 +67,34 @@ def make_handler(db_path,token,port,local_fn=local_answer,cloud_fn=cloud_answer,
             raw=json.dumps(data,ensure_ascii=False).encode("utf-8")
             self.send_response_headers("application/json; charset=utf-8",len(raw),code)
             self.wfile.write(raw)
+        def denied_origin(self,reason):
+            # Log only a fixed diagnostic reason, never headers, identity values,
+            # IP addresses, prompts or memory. Enable explicitly on the host.
+            if os.environ.get("MOCKINGJAY_TAILSCALE_DEBUG")=="1":
+                print("Mockingjay access check: "+reason,flush=True)
+            return None
         def request_origin(self):
             # The HTTP server must only listen on loopback. Tailscale Serve is
             # the sole supported reverse proxy; it replaces client-supplied
             # identity headers. Other local processes are trusted, as before.
             hosts=self.headers.get_all("Host",[])
-            if len(hosts)!=1:return None
+            if len(hosts)!=1:return self.denied_origin("invalid Host header")
             host=hosts[0]
             proxied=any(k.lower().startswith(("x-forwarded-","tailscale-")) or k.lower()=="forwarded"
                         for k in self.headers.keys())
             if host==expected and not proxied:return "http://"+expected
-            if tailnet:
-                tail_host,login=tailnet
-                if (host in (tail_host,tail_host+":443")
-                    and self.headers.get_all("X-Forwarded-Host",[])==[host]
-                    and self.headers.get_all("X-Forwarded-Proto",[])==["https"]
-                    and self.headers.get_all("Tailscale-User-Login",[])==[login]):
-                    return "https://"+tail_host
-            return None
+            if not tailnet:return self.denied_origin("private proxy mode is not configured")
+            tail_host,login=tailnet
+            if host not in (tail_host,tail_host+":443"):
+                return self.denied_origin("request hostname does not match configured hostname")
+            if self.headers.get_all("X-Forwarded-Host",[])!=[host]:
+                return self.denied_origin("forwarded hostname missing or mismatched")
+            if self.headers.get_all("X-Forwarded-Proto",[])!=["https"]:
+                return self.denied_origin("forwarded HTTPS confirmation missing or mismatched")
+            logins=self.headers.get_all("Tailscale-User-Login",[])
+            if len(logins)!=1:return self.denied_origin("Tailscale identity missing or duplicated")
+            if logins!=[login]:return self.denied_origin("Tailscale login does not match configured login")
+            return "https://"+tail_host
         def valid_host(self):
             if self.request_origin() is None:
                 self.respond({"error":"Access refused. Check the exact hostname and permitted Tailscale login."},403);return False
