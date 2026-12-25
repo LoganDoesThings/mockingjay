@@ -1,9 +1,10 @@
-"""Single-user Mockingjay UI: loopback only, same-origin JSON requests."""
+"""Single-user UI: loopback backend and optional authenticated Tailscale Serve."""
 import hmac
 import json
 import os
 from pathlib import Path
 import secrets
+import re
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from mockingjay import (add_record,approve_source,cloud_answer,connect,data_dir,
@@ -35,7 +36,19 @@ def source_list(db,query="",offset=0,candidates=False):
               ORDER BY min(date) DESC,min(title),source_id LIMIT 30 OFFSET ?""",
         (query,match,match,int(candidates),offset))]
 
-def make_handler(db_path,token,port,local_fn=local_answer,cloud_fn=cloud_answer):
+def tailnet_settings():
+    """Opt-in exact private HTTPS hostname and single allowed Tailscale identity."""
+    host=os.environ.get("MOCKINGJAY_TAILSCALE_HOST","").strip().lower().rstrip(".")
+    login=os.environ.get("MOCKINGJAY_TAILSCALE_LOGIN","").strip()
+    if not host and not login:return None
+    label=r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+    if len(host)>253 or not re.fullmatch(rf"{label}(?:\.{label})+\.ts\.net",host):
+        raise ValueError("Set MOCKINGJAY_TAILSCALE_HOST to the exact device MagicDNS name ending in .ts.net.")
+    if not login or len(login)>320 or not login.isascii() or any(not 33<=ord(c)<=126 for c in login):
+        raise ValueError("Set MOCKINGJAY_TAILSCALE_LOGIN to the exact permitted Tailscale login.")
+    return host,login
+
+def make_handler(db_path,token,port,local_fn=local_answer,cloud_fn=cloud_answer,tailnet=None):
     expected=f"127.0.0.1:{port}"
     class Handler(BaseHTTPRequestHandler):
         server_version="MockingjayLocal"
@@ -54,16 +67,37 @@ def make_handler(db_path,token,port,local_fn=local_answer,cloud_fn=cloud_answer)
             raw=json.dumps(data,ensure_ascii=False).encode("utf-8")
             self.send_response_headers("application/json; charset=utf-8",len(raw),code)
             self.wfile.write(raw)
+        def request_origin(self):
+            # The HTTP server must only listen on loopback. Tailscale Serve is
+            # the sole supported reverse proxy; it replaces client-supplied
+            # identity headers. Other local processes are trusted, as before.
+            hosts=self.headers.get_all("Host",[])
+            if len(hosts)!=1:return None
+            host=hosts[0]
+            proxied=any(k.lower().startswith(("x-forwarded-","tailscale-")) or k.lower()=="forwarded"
+                        for k in self.headers.keys())
+            if host==expected and not proxied:return "http://"+expected
+            if tailnet:
+                tail_host,login=tailnet
+                if (host in (tail_host,tail_host+":443")
+                    and self.headers.get_all("X-Forwarded-Host",[])==[host]
+                    and self.headers.get_all("X-Forwarded-Proto",[])==["https"]
+                    and self.headers.get_all("Tailscale-User-Login",[])==[login]):
+                    return "https://"+tail_host
+            return None
         def valid_host(self):
-            if self.headers.get("Host")!=expected:
-                self.respond({"error":"Invalid host."},403);return False
+            if self.request_origin() is None:
+                self.respond({"error":"Access refused. Check the exact hostname and permitted Tailscale login."},403);return False
             return True
         def valid_api(self):
-            if not self.valid_host():return False
-            origin=self.headers.get("Origin")
-            if origin and origin!="http://"+expected:
+            expected_origin=self.request_origin()
+            if expected_origin is None:
+                self.respond({"error":"Access refused."},403);return False
+            origins=self.headers.get_all("Origin",[])
+            if (expected_origin.startswith("https://") and origins!=[expected_origin]) or (origins and origins!=[expected_origin]):
                 self.respond({"error":"Cross-origin request refused."},403);return False
-            if not hmac.compare_digest(self.headers.get("X-Mockingjay-Token",""),token):
+            tokens=self.headers.get_all("X-Mockingjay-Token",[])
+            if len(tokens)!=1 or not hmac.compare_digest(tokens[0],token):
                 self.respond({"error":"Invalid local session token. Reload the app."},403);return False
             return True
         def do_GET(self):
@@ -132,12 +166,15 @@ def make_handler(db_path,token,port,local_fn=local_answer,cloud_fn=cloud_answer)
 
 def serve(port=8765):
     if not 1024<=port<=65535:raise ValueError("Choose a port from 1024–65535.")
+    tailnet=tailnet_settings()
     os.umask(0o077)
     path=data_dir()/"memory.sqlite"
     with connect(path):pass
     token=secrets.token_urlsafe(32)
-    server=ThreadingHTTPServer(("127.0.0.1",port),make_handler(path,token,port))
-    print(f"Mockingjay: http://127.0.0.1:{port}/ (local only; do not expose to a network).",flush=True)
+    server=ThreadingHTTPServer(("127.0.0.1",port),make_handler(path,token,port,tailnet=tailnet))
+    print(f"Mockingjay backend: http://127.0.0.1:{port}/ (loopback only).",flush=True)
+    if tailnet:
+        print(f"Optional private Tailscale Serve URL: https://{tailnet[0]}/ (one configured login; requires separate Serve setup).",flush=True)
     try:server.serve_forever()
     except KeyboardInterrupt:print("\nMockingjay stopped.")
     finally:server.server_close()
