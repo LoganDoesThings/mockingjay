@@ -43,6 +43,32 @@ class CoreTests(unittest.TestCase):
         self.assertNotIn("PRIVATE CANDIDATE",str(calls))
         self.assertIn("pendulum",str(calls))
         self.assertEqual(calls[0][0],"http://127.0.0.1:11434/api/chat")
+    def test_low_memory_configuration(self):
+        calls=[]
+        def transport(url,data):
+            calls.append(data)
+            return {"message":{"content":"OK"}}
+        with patch.dict(os.environ,{"MOCKINGJAY_NUM_CTX":"4096","MOCKINGJAY_NUM_PREDICT":"512"}):
+            m.local_answer(self.db,"short question",transport=transport)
+        self.assertEqual(calls[0]["options"]["num_ctx"],4096)
+        self.assertEqual(calls[0]["options"]["num_predict"],512)
+        with patch.dict(os.environ,{"MOCKINGJAY_NUM_CTX":"not-a-number"}):
+            with self.assertRaises(ValueError): m.local_answer(self.db,"test",transport=transport)
+    def test_small_context_limits_evidence_and_history(self):
+        for i in range(4):
+            m.add_record(self.db,{"title":"Long physics record "+str(i),"text":"physics experiment "*75,"source_id":"long-"+str(i)},True)
+        calls=[]
+        def transport(url,data):
+            calls.append(data)
+            return {"message":{"content":"OK"}}
+        history=[{"role":"user","content":"earlier "*225} for _ in range(6)]
+        with patch.dict(os.environ,{"MOCKINGJAY_NUM_CTX":"2048","MOCKINGJAY_NUM_PREDICT":"512"}):
+            _,refs=m.local_answer(self.db,"physics",history,transport)
+        self.assertLess(len(refs),4)
+        self.assertEqual(calls[0]["messages"][-1]["content"],"physics")
+        for r in refs:
+            self.assertIn(r["id"],calls[0]["messages"][1]["content"])
+        self.assertLess(len(calls[0]["messages"]),9)
     def test_local_remote_refused(self):
         with patch.dict(os.environ,{"MOCKINGJAY_LOCAL_URL":"http://example.com"}):
             with self.assertRaises(ValueError): m.local_url()
